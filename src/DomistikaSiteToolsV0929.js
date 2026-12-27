@@ -130,14 +130,16 @@ function normalizedArtifactStrokes(strokes) {
   });
 }
 
+// Native WebMCP hints plus MCP compatibility metadata; hints never grant permission.
+// Classify each tool by its most consequential supported path, not its default input.
 function makeTools(api) {
   return [
     {
       name: 'domistika_get_capabilities',
       title: 'Get Domistika capabilities',
       description: 'Read the live Domistika stable-SDK capabilities. Use this before choosing tools or commands. This does not modify the artwork.',
-      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-      annotations: { readOnlyHint: true, untrustedContentHint: false, consequentialHint: false },
+      inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+      annotations: { readOnlyHint: true, untrustedContentHint: true, consequentialHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       execute: async () => ok({ capabilities: slimCapabilities(api) }),
     },
     {
@@ -148,12 +150,12 @@ function makeTools(api) {
         type: 'object',
         properties: {
           query: { type: 'string', minLength: 1, maxLength: 120, description: 'Intent or feature to search for, such as portal, color, motion record, or return artwork.' },
-          limit: { type: 'integer', minimum: 1, maximum: MAX_SEARCH_RESULTS, default: 8 },
+          limit: { type: 'integer', minimum: 1, maximum: MAX_SEARCH_RESULTS, default: 8, description: 'Maximum number of catalog matches to return.' },
         },
         required: ['query'],
         additionalProperties: false,
       },
-      annotations: { readOnlyHint: true, untrustedContentHint: true, consequentialHint: false },
+      annotations: { readOnlyHint: true, untrustedContentHint: true, consequentialHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       execute: async ({ query, limit = 8 }) => {
         const results = api.commands.search(cleanString(query, 120), clamp(limit, 1, MAX_SEARCH_RESULTS));
         return ok({ results });
@@ -163,8 +165,8 @@ function makeTools(api) {
       name: 'domistika_get_state',
       title: 'Get Domistika canvas state',
       description: 'Read the current canvas, drawing color, selected tool, layer metadata, Motion state, and Playground state. This does not return raw pixels.',
-      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-      annotations: { readOnlyHint: true, untrustedContentHint: true, consequentialHint: false },
+      inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+      annotations: { readOnlyHint: true, untrustedContentHint: true, consequentialHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       execute: async () => {
         requireReady(api);
         return ok({ state: slimState(api) });
@@ -179,31 +181,32 @@ function makeTools(api) {
         properties: {
           points: {
             type: 'array',
+            description: 'Ordered bounded stroke points with x, y and optional pressure.',
             minItems: 2,
             maxItems: MAX_STROKE_POINTS,
             items: {
               type: 'object',
               properties: {
-                x: { type: 'number' },
-                y: { type: 'number' },
-                p: { type: 'number', minimum: 0.08, maximum: 1 },
+                x: { type: 'number', description: 'Horizontal coordinate in the selected coordinate space.' },
+                y: { type: 'number', description: 'Vertical coordinate in the selected coordinate space.' },
+                p: { type: 'number', minimum: 0.08, maximum: 1, description: 'Normalized pen pressure from 0.08 to 1.' },
               },
               required: ['x', 'y'],
               additionalProperties: false,
             },
           },
-          tool: { type: 'string', enum: ['pencil', 'ink', 'marker', 'airbrush', 'eraser'] },
-          color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
-          size: { type: 'number', minimum: 1, maximum: 240 },
-          opacity: { type: 'number', minimum: 0.01, maximum: 1 },
-          smoothing: { type: 'number', minimum: 0, maximum: 100 },
-          symmetry: { type: 'string', maxLength: 64 },
-          space: { type: 'string', enum: ['normalized', 'canvas'], default: 'normalized' },
+          tool: { type: 'string', enum: ['pencil', 'ink', 'marker', 'airbrush', 'eraser'], description: 'Supported drawing tool; eraser removes existing pixels.' },
+          color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$', description: 'Six-digit hexadecimal drawing color.' },
+          size: { type: 'number', minimum: 1, maximum: 240, description: 'Brush size within the declared limits.' },
+          opacity: { type: 'number', minimum: 0.01, maximum: 1, description: 'Stroke or form opacity from 0.01 to 1.' },
+          smoothing: { type: 'number', minimum: 0, maximum: 100, description: 'Stroke smoothing amount within the declared limits.' },
+          symmetry: { type: 'string', maxLength: 64, description: 'Symmetry mode or recipe identifier.' },
+          space: { type: 'string', enum: ['normalized', 'canvas'], default: 'normalized', description: 'Interpret coordinates as normalized values or canvas pixels.' },
         },
         required: ['points'],
         additionalProperties: false,
       },
-      annotations: { readOnlyHint: false, untrustedContentHint: false, consequentialHint: false },
+      annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: true, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async (input, { signal } = {}) => {
         requireReady(api);
         if (signal?.aborted) throw new DOMException('Tool execution cancelled', 'AbortError');
@@ -225,36 +228,38 @@ function makeTools(api) {
       inputSchema: {
         type: 'object',
         properties: {
-          preset: { type: 'string', enum: ['portal-bloom', 'counterspin-flower', 'gear-halo', 'fracture-iris'] },
-          recipe: { type: 'string', minLength: 1, maxLength: 80 },
-          formula: { type: 'string', minLength: 1, maxLength: 600 },
-          name: { type: 'string', minLength: 1, maxLength: 120 },
-          freshCanvas: { type: 'boolean', default: false },
-          clearFirst: { type: 'boolean', default: false },
-          width: { type: 'integer', minimum: 256, maximum: 4096 },
-          height: { type: 'integer', minimum: 256, maximum: 4096 },
+          preset: { type: 'string', enum: ['portal-bloom', 'counterspin-flower', 'gear-halo', 'fracture-iris'], description: 'Existing recipe artifact or Spiro preset identifier.' },
+          recipe: { type: 'string', minLength: 1, maxLength: 80, description: 'Existing symmetry recipe identifier.' },
+          formula: { type: 'string', minLength: 1, maxLength: 600, description: 'Custom symmetry formula understood by the stable SDK.' },
+          name: { type: 'string', minLength: 1, maxLength: 120, description: 'Name or label for the resulting artwork.' },
+          freshCanvas: { type: 'boolean', default: false, description: 'Create a fresh canvas before drawing; may replace existing artwork.' },
+          clearFirst: { type: 'boolean', default: false, description: 'Clear the target drawing surface before rendering.' },
+          width: { type: 'integer', minimum: 256, maximum: 4096, description: 'Requested canvas width in pixels.' },
+          height: { type: 'integer', minimum: 256, maximum: 4096, description: 'Requested canvas height in pixels.' },
           strokes: {
             type: 'array',
+            description: 'Optional bounded set of custom recipe artifact strokes.',
             minItems: 1,
             maxItems: MAX_ARTIFACT_STROKES,
             items: {
               type: 'object',
               properties: {
-                tool: { type: 'string', enum: ['pencil', 'ink', 'marker', 'airbrush', 'eraser'] },
-                color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
-                size: { type: 'number', minimum: 1, maximum: 180 },
-                opacity: { type: 'number', minimum: 0.01, maximum: 1 },
-                smoothing: { type: 'number', minimum: 0, maximum: 95 },
+                tool: { type: 'string', enum: ['pencil', 'ink', 'marker', 'airbrush', 'eraser'], description: 'Supported drawing tool; eraser removes existing pixels.' },
+                color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$', description: 'Six-digit hexadecimal drawing color.' },
+                size: { type: 'number', minimum: 1, maximum: 180, description: 'Brush size within the declared limits.' },
+                opacity: { type: 'number', minimum: 0.01, maximum: 1, description: 'Stroke or form opacity from 0.01 to 1.' },
+                smoothing: { type: 'number', minimum: 0, maximum: 95, description: 'Stroke smoothing amount within the declared limits.' },
                 points: {
                   type: 'array',
+                  description: 'Ordered bounded stroke points with x, y and optional pressure.',
                   minItems: 2,
                   maxItems: MAX_ARTIFACT_POINTS,
                   items: {
                     type: 'object',
                     properties: {
-                      x: { type: 'number', minimum: 0, maximum: 1 },
-                      y: { type: 'number', minimum: 0, maximum: 1 },
-                      p: { type: 'number', minimum: 0.08, maximum: 1 },
+                      x: { type: 'number', minimum: 0, maximum: 1, description: 'Horizontal coordinate in the selected coordinate space.' },
+                      y: { type: 'number', minimum: 0, maximum: 1, description: 'Vertical coordinate in the selected coordinate space.' },
+                      p: { type: 'number', minimum: 0.08, maximum: 1, description: 'Normalized pen pressure from 0.08 to 1.' },
                     },
                     required: ['x', 'y'],
                     additionalProperties: false,
@@ -266,9 +271,10 @@ function makeTools(api) {
             },
           },
         },
+        required: [],
         additionalProperties: false,
       },
-      annotations: { readOnlyHint: false, untrustedContentHint: false, consequentialHint: false },
+      annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: true, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async (input = {}, { signal } = {}) => {
         requireReady(api);
         if (signal?.aborted) throw new DOMException('Tool execution cancelled', 'AbortError');
@@ -296,31 +302,33 @@ function makeTools(api) {
       inputSchema: {
         type: 'object',
         properties: {
-          prompt: { type: 'string', maxLength: 500 },
-          mood: { type: 'string', maxLength: 160 },
-          symmetry: { type: 'string', enum: ['auto', 'mandala', 'kaleido', 'gear', 'vortex', 'counterspin', 'portal', 'flower', 'fracture'], default: 'auto' },
-          palette: { type: 'string', enum: ['auto', 'electric-dusk', 'solar-forge', 'biolume', 'moon-glass', 'prismatica', 'signal-break', 'orbital'], default: 'auto' },
+          prompt: { type: 'string', maxLength: 500, description: 'High-level visual intent for the art director.' },
+          mood: { type: 'string', maxLength: 160, description: 'Optional visual mood or atmosphere.' },
+          symmetry: { type: 'string', enum: ['auto', 'mandala', 'kaleido', 'gear', 'vortex', 'counterspin', 'portal', 'flower', 'fracture'], default: 'auto', description: 'Symmetry mode or recipe identifier.' },
+          palette: { type: 'string', enum: ['auto', 'electric-dusk', 'solar-forge', 'biolume', 'moon-glass', 'prismatica', 'signal-break', 'orbital'], default: 'auto', description: 'Named art director palette or automatic selection.' },
           colors: {
             type: 'array',
+            description: 'Optional custom palette of six-digit hexadecimal colors.',
             minItems: 2,
             maxItems: 8,
             items: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
           },
-          density: { type: 'number', minimum: 0, maximum: 1 },
-          complexity: { type: 'number', minimum: 0, maximum: 1 },
-          surprise: { type: 'number', minimum: 0, maximum: 1 },
-          seed: { type: 'string', maxLength: 240 },
-          name: { type: 'string', maxLength: 120 },
-          width: { type: 'integer', minimum: 256, maximum: 4096 },
-          height: { type: 'integer', minimum: 256, maximum: 4096 },
-          freshCanvas: { type: 'boolean', default: false },
-          clearFirst: { type: 'boolean', default: false },
-          newLayer: { type: 'boolean', default: true },
-          previewOnly: { type: 'boolean', default: false },
+          density: { type: 'number', minimum: 0, maximum: 1, description: 'Normalized drawing density.' },
+          complexity: { type: 'number', minimum: 0, maximum: 1, description: 'Normalized visual complexity.' },
+          surprise: { type: 'number', minimum: 0, maximum: 1, description: 'Normalized variation level.' },
+          seed: { type: 'string', maxLength: 240, description: 'Text seed for deterministic art planning.' },
+          name: { type: 'string', maxLength: 120, description: 'Name or label for the resulting artwork.' },
+          width: { type: 'integer', minimum: 256, maximum: 4096, description: 'Requested canvas width in pixels.' },
+          height: { type: 'integer', minimum: 256, maximum: 4096, description: 'Requested canvas height in pixels.' },
+          freshCanvas: { type: 'boolean', default: false, description: 'Create a fresh canvas before drawing; may replace existing artwork.' },
+          clearFirst: { type: 'boolean', default: false, description: 'Clear the target drawing surface before rendering.' },
+          newLayer: { type: 'boolean', default: true, description: 'Create a new layer rather than drawing on the active layer.' },
+          previewOnly: { type: 'boolean', default: false, description: 'Return an art plan without rendering when true.' },
         },
+        required: [],
         additionalProperties: false,
       },
-      annotations: { readOnlyHint: false, untrustedContentHint: false, consequentialHint: false },
+      annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: true, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async (input = {}, { signal } = {}) => {
         requireReady(api);
         if (signal?.aborted) throw new DOMException('Tool execution cancelled', 'AbortError');
@@ -356,12 +364,12 @@ function makeTools(api) {
       inputSchema: {
         type: 'object',
         properties: {
-          color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+          color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$', description: 'Six-digit hexadecimal drawing color.' },
         },
         required: ['color'],
         additionalProperties: false,
       },
-      annotations: { readOnlyHint: false, untrustedContentHint: false, consequentialHint: false },
+      annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async ({ color }) => {
         requireReady(api);
         const result = api.colors.set(String(color).toLowerCase());
@@ -375,13 +383,13 @@ function makeTools(api) {
       inputSchema: {
         type: 'object',
         properties: {
-          gradientId: { type: 'string', minLength: 1, maxLength: 80 },
-          mode: { type: 'string', enum: ['behind', 'replace'], default: 'behind' },
+          gradientId: { type: 'string', minLength: 1, maxLength: 80, description: 'Existing Color Studio gradient identifier.' },
+          mode: { type: 'string', enum: ['behind', 'replace'], default: 'behind', description: 'Behind preserves painted pixels; replace replaces active layer pixels.' },
         },
         required: ['gradientId'],
         additionalProperties: false,
       },
-      annotations: { readOnlyHint: false, untrustedContentHint: false, consequentialHint: false },
+      annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: true, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async ({ gradientId, mode = 'behind' }) => {
         requireReady(api);
         const result = api.colors.applyGradient(cleanString(gradientId, 80), { mode });
@@ -395,19 +403,19 @@ function makeTools(api) {
       inputSchema: {
         type: 'object',
         properties: {
-          preset: { type: 'string', minLength: 1, maxLength: 80 },
-          x: { type: 'number' },
-          y: { type: 'number' },
-          space: { type: 'string', enum: ['normalized', 'canvas'], default: 'normalized' },
-          lineWidth: { type: 'number', minimum: 1, maximum: 80 },
-          opacity: { type: 'number', minimum: 0.01, maximum: 1 },
-          scale: { type: 'number', minimum: 0.05, maximum: 8 },
-          rotation: { type: 'number', minimum: -3600, maximum: 3600 },
+          preset: { type: 'string', minLength: 1, maxLength: 80, description: 'Existing recipe artifact or Spiro preset identifier.' },
+          x: { type: 'number', description: 'Horizontal coordinate in the selected coordinate space.' },
+          y: { type: 'number', description: 'Vertical coordinate in the selected coordinate space.' },
+          space: { type: 'string', enum: ['normalized', 'canvas'], default: 'normalized', description: 'Interpret coordinates as normalized values or canvas pixels.' },
+          lineWidth: { type: 'number', minimum: 1, maximum: 80, description: 'Spiro form line width.' },
+          opacity: { type: 'number', minimum: 0.01, maximum: 1, description: 'Stroke or form opacity from 0.01 to 1.' },
+          scale: { type: 'number', minimum: 0.05, maximum: 8, description: 'Spiro form scale factor.' },
+          rotation: { type: 'number', minimum: -3600, maximum: 3600, description: 'Spiro rotation in degrees.' },
         },
         required: ['preset', 'x', 'y'],
         additionalProperties: false,
       },
-      annotations: { readOnlyHint: false, untrustedContentHint: false, consequentialHint: false },
+      annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: true, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async (input) => {
         requireReady(api);
         const options = {
@@ -429,13 +437,13 @@ function makeTools(api) {
       inputSchema: {
         type: 'object',
         properties: {
-          layerId: { type: 'string', minLength: 1, maxLength: 160 },
-          role: { type: 'string', enum: ['paint', 'guide', 'type'] },
+          layerId: { type: 'string', minLength: 1, maxLength: 160, description: 'Existing layer identifier returned by canvas state.' },
+          role: { type: 'string', enum: ['paint', 'guide', 'type'], description: 'Semantic role for the selected layer.' },
         },
         required: ['layerId', 'role'],
         additionalProperties: false,
       },
-      annotations: { readOnlyHint: false, untrustedContentHint: false, consequentialHint: false },
+      annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async ({ layerId, role }) => {
         requireReady(api);
         const result = api.layers.role(cleanString(layerId, 160), role);
@@ -449,13 +457,13 @@ function makeTools(api) {
       inputSchema: {
         type: 'object',
         properties: {
-          layerId: { type: 'string', minLength: 1, maxLength: 160 },
-          motionPolicy: { type: 'string', enum: ['inherit', 'animate', 'ignore'] },
+          layerId: { type: 'string', minLength: 1, maxLength: 160, description: 'Existing layer identifier returned by canvas state.' },
+          motionPolicy: { type: 'string', enum: ['inherit', 'animate', 'ignore'], description: 'Motion participation policy for the selected layer.' },
         },
         required: ['layerId', 'motionPolicy'],
         additionalProperties: false,
       },
-      annotations: { readOnlyHint: false, untrustedContentHint: false, consequentialHint: false },
+      annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async ({ layerId, motionPolicy }) => {
         requireReady(api);
         if (!api.layers?.motionPolicy) throw new Error('DOMISTIKA_SITE_TOOLS_MOTION_POLICY_UNAVAILABLE');
@@ -466,9 +474,9 @@ function makeTools(api) {
     {
       name: 'domistika_transfer_to_auralith',
       title: 'Transfer artwork to Auralith',
-      description: 'Create and store a hash-bound Creative Bridge v2 package for Auralith369. Protected type and semantic overlay layers are separated from the graded base artwork.',
-      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-      annotations: { readOnlyHint: false, untrustedContentHint: false, consequentialHint: false },
+      description: 'Create and store a hash-bound Creative Bridge v2 package, replacing the pending local transfer and opening Auralith369 in a new browser tab on success. Protected type and semantic overlay layers are separated from the graded base artwork.',
+      inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+      annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: true, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       execute: async () => {
         requireReady(api);
         if (!api.bridge?.auralith?.transfer) throw new Error('DOMISTIKA_SITE_TOOLS_AURALITH_BRIDGE_UNAVAILABLE');
@@ -479,17 +487,17 @@ function makeTools(api) {
     {
       name: 'domistika_execute_command',
       title: 'Execute Domistika semantic command',
-      description: 'Execute one command from Domistika.commands. Search first when the command ID is unknown. Commands are bounded application actions, not arbitrary JavaScript.',
+      description: 'Execute one command from the live Domistika command list. Commands can edit artwork, initiate exports or open the Auralith bridge tab; search first for the exact command. They are bounded application actions, not arbitrary JavaScript.',
       inputSchema: {
         type: 'object',
         properties: {
-          commandId: { type: 'string', minLength: 1, maxLength: 180 },
-          args: { type: 'object', additionalProperties: true, default: {} },
+          commandId: { type: 'string', minLength: 1, maxLength: 180, description: 'Exact live command identifier from command search.' },
+          args: { type: 'object', additionalProperties: true, default: {}, description: 'Command-specific arguments accepted by the selected bounded SDK command.' },
         },
         required: ['commandId'],
         additionalProperties: false,
       },
-      annotations: { readOnlyHint: false, untrustedContentHint: false, consequentialHint: false },
+      annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: true, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       execute: async ({ commandId, args = {} }, { signal } = {}) => {
         requireReady(api);
         if (signal?.aborted) throw new DOMException('Tool execution cancelled', 'AbortError');

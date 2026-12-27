@@ -1,5 +1,7 @@
 # Domistika v0.9.29 — Native WebMCP Site Tools
 
+> Current tool annotations and contract checks are described in [PhiTrust R3](PHITRUST_WEBMCP_R3.md). The remaining text records the original release design.
+
 Domistika now exposes a thin browser-native WebMCP layer over the frozen \`window.Domistika\` stable SDK.
 
 The architecture is intentionally simple:
