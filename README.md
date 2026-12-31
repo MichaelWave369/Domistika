@@ -1,5 +1,11 @@
 ## Domistika XR v1.0 · Showrunner
 
+## Optional symbolic pattern workbenches
+
+[Open the symbolic workbench shelf](public/tools/index.html) (Pages path: `tools/index.html`). [PatternWeft369](public/tools/patternweft/index.html) edits finite symbolic row charts with repeat counts, manual labels and print-layout preview. [TileProof369](public/tools/tileproof/index.html) compares exact symbolic edge labels and transformations on a bounded discrete grid.
+
+These are separate local sessions, not a new canvas mode, image generator, XR Pattern Forge operation, or physical textile/tile manufacturing tool. No project/artwork access, hardware, audio, automatic sharing or authority. Manual backups stay independent. The shelf and tools open via explicit links; original Domistika editor and XR source and built assets remain unchanged. Original MIT notices and standalone suites are retained.
+
 ## Rung 14 · ΦPose XR Headset-Relative Swipe Calibration
 
 Native Domistika ΦPose now recognizes sideways wrist travel **relative to the headset's horizontal facing direction**, rather than global room X. A new **CALIBRATE HANDS** in-world control learns separate, bounded left/right swipe distances from temporary palm-span samples, while the menu shows hand-tracking state, phrase progress and a countdown.
